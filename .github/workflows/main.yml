@@ -1,11 +1,11 @@
-name: DEVXRDP – Super Persistent (Save on Cancel)
+name: DEVXRDP – Super Persistent
 
 on:
   workflow_dispatch:
     inputs:
       ts_authkey:
         description: "Tailscale Auth Key"
-        required: true
+        required: false
         type: string
 
 jobs:
@@ -17,7 +17,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Pre-Create Directories
+      - name: Create User & Directories
         run: |
           $sec = ConvertTo-SecureString "Rdp!9Xq#2025" -AsPlainText -Force
           if (-not (Get-LocalUser -Name "DEVXRDP" -ErrorAction SilentlyContinue)) {
@@ -39,31 +39,41 @@ jobs:
           restore-keys: |
             rdp-v4-
 
+      - name: Install Tailscale
+        run: |
+          Invoke-WebRequest -Uri "https://pkgs.tailscale.com/stable/tailscale-setup-latest-amd64.msi" -OutFile "$env:TEMP\tailscale.msi"
+          Start-Process msiexec.exe -Wait -ArgumentList "/i","$env:TEMP\tailscale.msi","/quiet","/norestart"
+
       - name: Start Tailscale
         run: |
-          Invoke-WebRequest -Uri "https://pkgs.tailscale.com/stable/tailscale-setup-1.82.0-amd64.msi" -OutFile "$env:TEMP\tailscale.msi"
-          Start-Process msiexec.exe -Wait -ArgumentList "/i","$env:TEMP\tailscale.msi","/quiet","/norestart"
-          & "$env:ProgramFiles\Tailscale\tailscale.exe" up --authkey "${{ inputs.ts_authkey }}" --hostname "DEVXRDP" --accept-dns=false
+          $authKey = "${{ inputs.ts_authkey || secrets.TAILSCALE_AUTH_KEY }}"
+          if ([string]::IsNullOrEmpty($authKey)) {
+            Write-Error "❌ Tailscale Auth Key not found! Please provide it."
+            exit 1
+          }
+          & "$env:ProgramFiles\Tailscale\tailscale.exe" up --authkey $authKey --hostname "DEVXRDP" --accept-dns=false --accept-routes
+          $ip = & "$env:ProgramFiles\Tailscale\tailscale.exe" ip -4 | Select-Object -First 1
+          Write-Host "✅ Tailscale Connected!"
+          Write-Host "IP: $ip"
 
-      - name: Setup RDP
+      - name: Enable RDP
         run: |
           Set-ItemProperty "HKLM:\System\CurrentControlSet\Control\Terminal Server" -Name fDenyTSConnections -Value 0
           Enable-NetFirewallRule -DisplayGroup "Remote Desktop"
 
-      - name: RDP Active Timer
+      - name: RDP Active
         shell: powershell
         run: |
           $ip = & "$env:ProgramFiles\Tailscale\tailscale.exe" ip -4 | Select-Object -First 1
-          Write-Host "IP: $ip | User: DEVXRDP | Pass: Rdp!9Xq#2025"
-          
-          # Timer loop (taaki cancel hone par ye step break ho jaye)
-          try {
-            Start-Sleep -Seconds 18000
-          } finally {
-            Write-Host "Session stopping... moving to save data."
-          }
+          Write-Host "========================================="
+          Write-Host "✅ RDP IS ACTIVE!"
+          Write-Host "IP: $ip"
+          Write-Host "User: DEVXRDP"
+          Write-Host "Pass: Rdp!9Xq#2025"
+          Write-Host "========================================="
+          Write-Host "⏳ Session will run for 5 hours..."
+          Start-Sleep -Seconds 18000
 
-      # YE STEP SABSE ZAROORI HAI: Ye cancel hone par bhi chalega
       - name: Save Cache Always
         if: always()
         uses: actions/cache/save@v4
@@ -72,5 +82,4 @@ jobs:
             C:\Users\DEVXRDP\AppData\Local\Google\Chrome\User Data
             C:\Users\DEVXRDP\Downloads
             C:\PersistentData
-          key: rdp-v4-${{ github.run_id }}-${{ github.run_attempt }}
-          
+          key: rdp-v4-${{ github.run_id }}
