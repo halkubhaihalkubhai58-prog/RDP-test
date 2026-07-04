@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       ts_authkey:
-        description: "Tailscale Auth Key"
+        description: "Tailscale Auth Key (optional if secret set)"
         required: false
         type: string
 
@@ -46,12 +46,19 @@ jobs:
 
       - name: Start Tailscale
         run: |
-          $authKey = "${{ inputs.ts_authkey || secrets.TAILSCALE_AUTH_KEY }}"
+          # Pehle input se try karein, agar nahi toh secret se
+          $authKey = "${{ inputs.ts_authkey }}"
           if ([string]::IsNullOrEmpty($authKey)) {
-            Write-Error "❌ Tailscale Auth Key not found! Please provide it."
+            $authKey = "${{ secrets.TAILSCALE_AUTH_KEY }}"
+          }
+          if ([string]::IsNullOrEmpty($authKey)) {
+            Write-Error "❌ No Tailscale Auth Key found! Please provide it."
             exit 1
           }
+          
+          Write-Host "🔄 Connecting Tailscale..."
           & "$env:ProgramFiles\Tailscale\tailscale.exe" up --authkey $authKey --hostname "DEVXRDP" --accept-dns=false --accept-routes
+          
           $ip = & "$env:ProgramFiles\Tailscale\tailscale.exe" ip -4 | Select-Object -First 1
           Write-Host "✅ Tailscale Connected!"
           Write-Host "IP: $ip"
